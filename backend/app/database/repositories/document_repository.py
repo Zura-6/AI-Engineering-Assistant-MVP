@@ -31,6 +31,15 @@ class DocumentRepository:
         stmt = select(DocumentRecord).where(DocumentRecord.file_hash == file_hash)
         return self._db.scalar(stmt)
 
+    def get_max_version_for_filename(self, filename: str) -> int:
+        from sqlalchemy import func
+
+        stmt = select(func.max(DocumentRecord.version)).where(
+            DocumentRecord.filename == filename
+        )
+        result = self._db.scalar(stmt)
+        return int(result) if result is not None else 0
+
     def list_all(self) -> list[DocumentRecord]:
         stmt = select(DocumentRecord).order_by(DocumentRecord.created_at.desc())
         return list(self._db.scalars(stmt).all())

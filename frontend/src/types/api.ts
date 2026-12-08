@@ -56,11 +56,14 @@ export interface ChatResponse {
   assistant_message: ChatMessage;
 }
 
+export type RetrievalMode = "hybrid" | "semantic" | "keyword";
+
 export interface DocumentItem {
   id: string;
   filename: string;
   file_type: string;
   file_size_bytes: number;
+  version: number;
   chunk_count: number;
   status: string;
   error_message: string | null;
@@ -99,5 +102,36 @@ export interface ResearchResponse {
   key_findings: string[];
   gaps_and_limitations: string[];
   sources: SourceCitation[];
+}
+
+export interface ToolCallLog {
+  iteration: number;
+  tool_name: string;
+  arguments: Record<string, unknown>;
+  rationale: string;
+  status: "completed" | "failed" | "rejected";
+  duration_ms: number;
+  result_summary: string;
+  error: string | null;
+}
+
+export interface AgentResearchReport {
+  research_question: string;
+  methodology: string;
+  findings: string[];
+  supporting_evidence: string[];
+  source_references: SourceCitation[];
+  unanswered_questions: string[];
+  limitations: string[];
+  conclusion: string;
+}
+
+export interface AgentResearchResponse {
+  run_id: string;
+  status: "completed" | "insufficient_evidence" | "cancelled" | "timed_out" | "failed";
+  iterations_executed: number;
+  plan: string[];
+  tool_calls: ToolCallLog[];
+  report: AgentResearchReport;
 }
 

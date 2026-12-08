@@ -293,6 +293,17 @@ select:focus {
   background-color: var(--bg-hover);
 }
 
+.mode-switch {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.active-pill {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
 .btn-ghost-sm {
   display: inline-flex;
   align-items: center;

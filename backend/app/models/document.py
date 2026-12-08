@@ -24,6 +24,7 @@ class DocumentRecord(Base):
     file_type: Mapped[str] = mapped_column(String(16), nullable=False)
     file_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     file_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     chunk_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="processing", nullable=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)

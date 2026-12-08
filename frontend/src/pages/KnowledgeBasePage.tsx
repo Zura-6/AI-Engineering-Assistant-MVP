@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type { DocumentItem, SourceCitation } from "../types/api";
 import { SourceCitations } from "../components/SourceCitations";
+import { formatBytes } from "../utils/format";
 
 interface KnowledgeBasePageProps {
   documents: DocumentItem[];
@@ -18,12 +19,6 @@ interface KnowledgeBasePageProps {
   onUpload: (file: File) => Promise<void>;
   onDelete: (documentId: string) => Promise<void>;
   onSearch: (query: string) => Promise<SourceCitation[]>;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export function KnowledgeBasePage({
@@ -156,9 +151,7 @@ export function KnowledgeBasePage({
                     <td>{formatBytes(doc.file_size_bytes)}</td>
                     <td>{doc.chunk_count}</td>
                     <td>
-                      <span className={`status-pill status-${doc.status}`}>
-                        {doc.status}
-                      </span>
+                      <document-status status={doc.status} />
                     </td>
                     <td>
                       <button

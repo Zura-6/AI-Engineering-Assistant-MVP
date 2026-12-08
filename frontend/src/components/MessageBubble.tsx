@@ -1,6 +1,7 @@
+import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Bot, User } from "lucide-react";
+import { Bot, Check, Copy, User } from "lucide-react";
 import type { AnswerMode, ChatMessage } from "../types/api";
 import { SourceCitations } from "./SourceCitations";
 
@@ -18,8 +19,19 @@ const MODE_LABELS: Record<AnswerMode, { label: string; className: string }> = {
 };
 
 export function MessageBubble({ message }: MessageBubbleProps) {
+  const [copied, setCopied] = useState(false);
   const isUser = message.role === "user";
   const modeMeta = message.answer_mode ? MODE_LABELS[message.answer_mode] : null;
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard unavailable in some environments
+    }
+  };
 
   return (
     <article
@@ -34,6 +46,18 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           <span className="message-role">{isUser ? "You" : "AI Assistant"}</span>
           {!isUser && modeMeta && (
             <span className={`mode-badge ${modeMeta.className}`}>{modeMeta.label}</span>
+          )}
+          {!isUser && (
+            <button
+              type="button"
+              className="btn-ghost-sm"
+              onClick={handleCopy}
+              aria-label="Copy response"
+              title="Copy response"
+            >
+              {copied ? <Check size={13} /> : <Copy size={13} />}
+              <span>{copied ? "Copied" : "Copy"}</span>
+            </button>
           )}
         </div>
         <div className="message-content">

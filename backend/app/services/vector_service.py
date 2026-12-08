@@ -120,6 +120,38 @@ class VectorService:
             )
         return retrieved
 
+    def get_all_chunks(self, document_id: str | None = None) -> list[RetrievedChunk]:
+        """Return stored chunks (optionally filtered by document_id) for BM25 or inspection."""
+        if self._collection.count() == 0:
+            return []
+        where_filter = {"document_id": document_id} if document_id else None
+        results = self._collection.get(
+            where=where_filter,
+            include=["documents", "metadatas"],
+        )
+        ids_list = results.get("ids") or []
+        docs_list = results.get("documents") or []
+        metas_list = results.get("metadatas") or []
+
+        chunks: list[RetrievedChunk] = []
+        for chunk_id, doc_text, meta in zip(ids_list, docs_list, metas_list):
+            if doc_text is None:
+                continue
+            safe_meta = meta or {}
+            chunks.append(
+                RetrievedChunk(
+                    chunk_id=chunk_id,
+                    document_id=str(safe_meta.get("document_id", "")),
+                    filename=str(safe_meta.get("filename", "unknown")),
+                    chunk_index=int(safe_meta.get("chunk_index", 0)),
+                    page_number=safe_meta.get("page_number"),
+                    content=doc_text,
+                    score=1.0,
+                )
+            )
+        chunks.sort(key=lambda c: (c.document_id, c.chunk_index))
+        return chunks
+
     def delete_document_chunks(self, document_id: str) -> None:
         """Delete all vectors belonging to a specific document_id."""
         self._collection.delete(where={"document_id": document_id})

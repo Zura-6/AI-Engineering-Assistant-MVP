@@ -37,6 +37,7 @@ async def semantic_search(
             top_k=payload.top_k,
             min_score=payload.min_score,
             document_id=payload.document_id,
+            retrieval_mode=payload.retrieval_mode,
         )
     except OllamaConnectionError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc

@@ -4,10 +4,11 @@ from dataclasses import dataclass
 
 from app.core.logging import get_logger
 from app.schemas.chat import AnswerMode
-from app.schemas.search import SourceCitation
+from app.schemas.search import RetrievalMode, SourceCitation
 from app.services.embedding_service import EmbeddingService
 from app.services.ollama_service import OllamaService
 from app.services.vector_service import RetrievedChunk, VectorService
+from app.utils.hybrid_search import reciprocal_rank_fusion, score_bm25, tokenize
 
 logger = get_logger(__name__)
 
@@ -60,16 +61,101 @@ class RAGService:
         top_k: int = 5,
         min_score: float = 0.0,
         document_id: str | None = None,
+        retrieval_mode: RetrievalMode = "hybrid",
     ) -> list[SourceCitation]:
-        """Embed query and retrieve top-k matching chunks from ChromaDB."""
+        """Retrieve top-k chunks using semantic, keyword (BM25), or hybrid RRF + reranking."""
+        if retrieval_mode == "semantic":
+            query_vector = await self._embeddings.embed_query(query)
+            chunks = self._vectors.query_similar(
+                query_embedding=query_vector,
+                top_k=top_k,
+                min_score=min_score,
+                document_id=document_id,
+            )
+            return self.to_citations(chunks)
+
+        all_chunks = self._vectors.get_all_chunks(document_id=document_id)
+        if not all_chunks:
+            return []
+
+        bm25_scores = score_bm25(query, [c.content for c in all_chunks])
+        chunk_by_id = {c.chunk_id: c for c in all_chunks}
+        bm25_ranked = [
+            c.chunk_id
+            for c, s in sorted(
+                zip(all_chunks, bm25_scores), key=lambda pair: pair[1], reverse=True
+            )
+            if s > 0
+        ]
+
+        if retrieval_mode == "keyword":
+            max_bm25 = max(bm25_scores) if bm25_scores else 0.0
+            keyword_results: list[RetrievedChunk] = []
+            for cid in bm25_ranked[:top_k]:
+                c = chunk_by_id[cid]
+                idx = all_chunks.index(c)
+                norm = round(bm25_scores[idx] / max_bm25, 4) if max_bm25 > 0 else 0.0
+                if norm >= min_score:
+                    keyword_results.append(
+                        RetrievedChunk(
+                            chunk_id=c.chunk_id,
+                            document_id=c.document_id,
+                            filename=c.filename,
+                            chunk_index=c.chunk_index,
+                            page_number=c.page_number,
+                            content=c.content,
+                            score=norm,
+                        )
+                    )
+            return self.to_citations(keyword_results)
+
+        # Hybrid mode: Semantic vector search + BM25 fused with Reciprocal Rank Fusion (RRF)
         query_vector = await self._embeddings.embed_query(query)
-        chunks = self._vectors.query_similar(
+        candidate_k = max(top_k * 3, 10)
+        semantic_chunks = self._vectors.query_similar(
             query_embedding=query_vector,
-            top_k=top_k,
-            min_score=min_score,
+            top_k=candidate_k,
+            min_score=0.0,
             document_id=document_id,
         )
-        return self.to_citations(chunks)
+        semantic_score_map = {c.chunk_id: c.score for c in semantic_chunks}
+        semantic_ranked = [c.chunk_id for c in semantic_chunks]
+
+        fused_scores = reciprocal_rank_fusion(
+            [semantic_ranked, bm25_ranked], weights=[1.0, 0.85]
+        )
+
+        # Lightweight lexical-overlap reranking boost
+        query_terms = set(tokenize(query))
+        reranked: list[RetrievedChunk] = []
+        for cid, rrf_score in fused_scores.items():
+            base = chunk_by_id.get(cid)
+            if base is None:
+                continue
+            sem_score = semantic_score_map.get(cid, 0.0)
+            chunk_terms = set(tokenize(base.content))
+            overlap = (
+                len(query_terms & chunk_terms) / len(query_terms)
+                if query_terms
+                else 0.0
+            )
+            # Combine normalized RRF, semantic similarity, and exact term overlap
+            combined = round(min(1.0, (rrf_score * 15.0) * 0.45 + sem_score * 0.40 + overlap * 0.15), 4)
+            if combined >= min_score:
+                reranked.append(
+                    RetrievedChunk(
+                        chunk_id=base.chunk_id,
+                        document_id=base.document_id,
+                        filename=base.filename,
+                        chunk_index=base.chunk_index,
+                        page_number=base.page_number,
+                        content=base.content,
+                        score=combined,
+                    )
+                )
+
+        reranked.sort(key=lambda c: c.score, reverse=True)
+        return self.to_citations(reranked[:top_k])
 
     @staticmethod
     def build_rag_system_prompt(citations: list[SourceCitation]) -> str:
@@ -101,6 +187,7 @@ class RAGService:
         strict_rag: bool = False,
         top_k: int = 5,
         min_score: float = DEFAULT_MIN_SIMILARITY,
+        retrieval_mode: RetrievalMode = "hybrid",
     ) -> RAGResult:
         """Execute the full RAG pipeline or general LLM chat."""
         prior_messages = (history or [])[-8:]
@@ -121,9 +208,12 @@ class RAGService:
             answer = await self._ollama.generate_chat(messages)
             return RAGResult(answer=answer, sources=[], answer_mode="general")
 
-        # Step 1 & 2: Embed query and search ChromaDB
+        # Step 1 & 2: Embed query and search ChromaDB (hybrid/semantic/keyword)
         citations = await self.semantic_search(
-            query=question, top_k=top_k, min_score=min_score
+            query=question,
+            top_k=top_k,
+            min_score=min_score,
+            retrieval_mode=retrieval_mode,
         )
 
         # Step 3: Handle empty or insufficient retrieval

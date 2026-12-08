@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal
 from pydantic import BaseModel, Field
 
-from app.schemas.search import SourceCitation
+from app.schemas.search import RetrievalMode, SourceCitation
 
 
 AnswerMode = Literal["rag", "general", "insufficient_evidence"]
@@ -18,6 +18,7 @@ class ChatRequest(BaseModel):
     use_rag: bool = True
     strict_rag: bool = False
     top_k: int = Field(default=5, ge=1, le=15)
+    retrieval_mode: RetrievalMode = "hybrid"
 
 
 class MessageResponse(BaseModel):

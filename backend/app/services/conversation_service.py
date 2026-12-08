@@ -5,7 +5,7 @@ import json
 from app.database.repositories.conversation_repository import ConversationRepository
 from app.models.conversation import Conversation, Message
 from app.schemas.chat import AnswerMode, MessageResponse
-from app.schemas.search import SourceCitation
+from app.schemas.search import RetrievalMode, SourceCitation
 from app.services.rag_service import RAGService
 
 
@@ -74,6 +74,7 @@ class ConversationService:
         use_rag: bool = True,
         strict_rag: bool = False,
         top_k: int = 5,
+        retrieval_mode: RetrievalMode = "hybrid",
     ) -> tuple[Conversation, Message, Message]:
         """Persist user message, run RAG/LLM, and persist assistant response."""
         if self._rag is None:
@@ -106,6 +107,7 @@ class ConversationService:
             use_rag=use_rag,
             strict_rag=strict_rag,
             top_k=top_k,
+            retrieval_mode=retrieval_mode,
         )
 
         sources_json = (

@@ -1,5 +1,6 @@
 import axios, { AxiosError } from "axios";
 import type {
+  AgentResearchResponse,
   AIHealthStatus,
   ChatResponse,
   ConversationDetail,
@@ -8,6 +9,7 @@ import type {
   DocumentUploadResponse,
   HealthStatus,
   ResearchResponse,
+  RetrievalMode,
   SearchResponse,
 } from "../types/api";
 
@@ -92,10 +94,18 @@ export async function deleteDocument(documentId: string): Promise<void> {
   await apiClient.delete(`/api/documents/${documentId}`);
 }
 
+export async function reindexDocument(documentId: string): Promise<DocumentUploadResponse> {
+  const { data } = await apiClient.post<DocumentUploadResponse>(
+    `/api/documents/${documentId}/reindex`
+  );
+  return data;
+}
+
 export async function semanticSearch(params: {
   query: string;
   top_k?: number;
   min_score?: number;
+  retrieval_mode?: RetrievalMode;
 }): Promise<SearchResponse> {
   const { data } = await apiClient.post<SearchResponse>("/api/search", params);
   return data;
@@ -107,6 +117,17 @@ export async function runResearchWorkflow(params: {
   min_score?: number;
 }): Promise<ResearchResponse> {
   const { data } = await apiClient.post<ResearchResponse>("/api/research", params);
+  return data;
+}
+
+export async function runAgentResearch(params: {
+  question: string;
+  max_iterations?: number;
+}): Promise<AgentResearchResponse> {
+  const { data } = await apiClient.post<AgentResearchResponse>(
+    "/api/agent/research",
+    params
+  );
   return data;
 }
 

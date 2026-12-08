@@ -125,18 +125,35 @@ class DocumentService:
             self._vectors.delete_document_chunks(existing.id)
             self._repo.delete(existing)
 
+        next_version = self._repo.get_max_version_for_filename(safe_name) + 1
         record = DocumentRecord(
             filename=safe_name,
             file_type=file_type,
             file_size_bytes=len(content),
             file_hash=file_hash,
+            version=next_version,
             chunk_count=0,
             status="processing",
         )
         record = self._repo.create(record)
+        self._save_raw_file(record.id, safe_name, content)
 
+        return await self._process_and_index(record, content)
+
+    def _raw_file_path(self, document_id: str, filename: str) -> Path:
+        safe_name = Path(filename).name
+        return Path(self._settings.upload_dir) / f"{document_id}_{safe_name}"
+
+    def _save_raw_file(self, document_id: str, filename: str, content: bytes) -> None:
+        target = self._raw_file_path(document_id, filename)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+
+    async def _process_and_index(
+        self, record: DocumentRecord, content: bytes
+    ) -> DocumentRecord:
         try:
-            segments = self.extract_segments(file_type, content)
+            segments = self.extract_segments(record.file_type, content)
             chunks = chunk_segments(
                 segments,
                 chunk_size=self._settings.chunk_size,
@@ -146,9 +163,10 @@ class DocumentService:
                 raise DocumentProcessingError("Document produced zero text chunks.")
 
             embeddings = await self._embeddings.embed_texts([c.text for c in chunks])
+            self._vectors.delete_document_chunks(record.id)
             self._vectors.upsert_document_chunks(
                 document_id=record.id,
-                filename=safe_name,
+                filename=record.filename,
                 chunks=chunks,
                 embeddings=embeddings,
             )
@@ -159,27 +177,53 @@ class DocumentService:
             return self._repo.update(record)
 
         except (DocumentProcessingError, OllamaError, ValueError) as exc:
-            logger.error("Document ingestion failed for %s: %s", safe_name, exc)
+            logger.error("Document ingestion failed for %s: %s", record.filename, exc)
             record.status = "failed"
             record.error_message = str(exc)
             self._repo.update(record)
             raise DocumentProcessingError(str(exc)) from exc
         except Exception as exc:
-            logger.exception("Unexpected error ingesting %s", safe_name)
+            logger.exception("Unexpected error ingesting %s", record.filename)
             record.status = "failed"
             record.error_message = "Unexpected processing failure."
             self._repo.update(record)
             raise DocumentProcessingError("Unexpected processing failure.") from exc
 
+    async def reindex_document(self, document_id: str) -> DocumentRecord:
+        """Safely re-extract, re-chunk, and re-embed an existing document."""
+        record = self._repo.get_by_id(document_id)
+        if record is None:
+            raise DocumentNotFoundError(f"Document '{document_id}' not found.")
+        raw_path = self._raw_file_path(record.id, record.filename)
+        if not raw_path.exists():
+            raise DocumentProcessingError(
+                f"Original file for '{record.filename}' is not available for re-indexing."
+            )
+        record.status = "processing"
+        record.error_message = None
+        record.version += 1
+        record = self._repo.update(record)
+        return await self._process_and_index(record, raw_path.read_bytes())
+
     def list_documents(self) -> list[DocumentRecord]:
         """Return all documents sorted by newest first."""
         return self._repo.list_all()
 
+    def get_document(self, document_id: str) -> DocumentRecord:
+        """Fetch a single document record by ID."""
+        record = self._repo.get_by_id(document_id)
+        if record is None:
+            raise DocumentNotFoundError(f"Document '{document_id}' not found.")
+        return record
+
     def delete_document(self, document_id: str) -> None:
-        """Delete document vectors from ChromaDB and metadata from SQLite."""
+        """Delete document vectors from ChromaDB, raw file, and metadata from SQLite."""
         record = self._repo.get_by_id(document_id)
         if record is None:
             raise DocumentNotFoundError(f"Document '{document_id}' not found.")
         self._vectors.delete_document_chunks(document_id)
+        raw_path = self._raw_file_path(record.id, record.filename)
+        if raw_path.exists():
+            raw_path.unlink(missing_ok=True)
         self._repo.delete(record)
 

@@ -56,6 +56,7 @@ async def chat(
             use_rag=payload.use_rag,
             strict_rag=payload.strict_rag,
             top_k=payload.top_k,
+            retrieval_mode=payload.retrieval_mode,
         )
     except ConversationNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

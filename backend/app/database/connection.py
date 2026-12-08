@@ -32,10 +32,21 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, clas
 
 
 def init_db(target_engine: Engine | None = None) -> None:
-    """Create all database tables if they do not exist."""
+    """Create all database tables if they do not exist and apply safe additive column upgrades."""
+    from sqlalchemy import inspect, text
     from app.models import conversation, document  # noqa: F401
 
-    Base.metadata.create_all(bind=target_engine or engine)
+    eng = target_engine or engine
+    Base.metadata.create_all(bind=eng)
+
+    inspector = inspect(eng)
+    if "documents" in inspector.get_table_names():
+        cols = {col["name"] for col in inspector.get_columns("documents")}
+        if "version" not in cols:
+            with eng.begin() as conn:
+                conn.execute(
+                    text("ALTER TABLE documents ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
+                )
 
 
 def get_db() -> Generator[Session, None, None]:

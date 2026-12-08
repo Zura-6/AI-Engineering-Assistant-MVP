@@ -139,6 +139,7 @@ describe("AI Engineering Assistant Frontend", () => {
         filename: "spec.md",
         file_type: "md",
         file_size_bytes: 512,
+        version: 1,
         chunk_count: 2,
         status: "indexed",
         error_message: null,
